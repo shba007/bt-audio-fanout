@@ -1,0 +1,19 @@
+# Build output
+/target
+/firmware/target
+/firmware/.embuild
+/.embuild
+
+# Secrets (copy .env.example to .env)
+.env
+.env.*
+!.env.example
+
+# Release tooling scratch
+/RELEASE_NOTES.md
+/dist
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log

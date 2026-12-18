@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+# commit-msg: Conventional Commits, verified by cocogitto (a Rust tool).
+set -e
+
+if command -v cog >/dev/null 2>&1; then
+  cog verify --file "$1"
+else
+  echo "⚠️  'cog' (cocogitto) not found; skipping commit lint."
+  echo "💡 Install it with: cargo install cocogitto --locked"
+fi

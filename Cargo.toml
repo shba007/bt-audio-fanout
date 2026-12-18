@@ -1,0 +1,30 @@
+# Host-side workspace root.
+#
+# This crate exists for one reason: it is the only crate in the repo that builds
+# for the *host* (not xtensa), so it is where `cargo-husky` installs the git hooks
+# from `.cargo-husky/hooks/`. Run `cargo test` once (or `scripts/dev.sh setup`) after
+# cloning and the hooks are installed.
+#
+# The firmware crate lives in `firmware/` and is excluded: it needs the `esp`
+# toolchain and the `xtensa-esp32-espidf` target, which a plain `cargo` at the
+# repo root must not try to build.
+[package]
+name = "bt-audio-fanout-hooks"
+version = "0.1.0"
+authors = ["Shirsendu Bairagi <shirsendu2001@gmail.com>"]
+edition = "2021"
+publish = false
+description = "Host-side crate that installs the git hooks (cargo-husky) for bt-audio-fanout"
+
+[lib]
+path = "hooks/lib.rs"
+
+[workspace]
+resolver = "2"
+members = [".", "bt-gui"]
+exclude = ["firmware"]
+
+[dev-dependencies.cargo-husky]
+version = "1"
+default-features = false
+features = ["user-hooks"]

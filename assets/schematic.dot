@@ -1,0 +1,23 @@
+// bt-audio-fanout: wiring schematic. Edit this file, then re-render:
+//   dot -Tsvg assets/schematic.dot -o assets/schematic.svg
+// Legend: blue = logic signal, red = power, black = ground, orange = motor, purple dashed = wireless.
+digraph schematic {
+  graph [rankdir=LR, bgcolor="white", pad=0.3, nodesep=0.35, ranksep=0.9, fontname="Helvetica", labelloc=t, fontsize=18, label=<<b>bt-audio-fanout</b>>];
+  node  [shape=plain, fontname="Helvetica", fontsize=12];
+  edge  [fontname="Helvetica", fontsize=10, penwidth=1.8, arrowsize=0.7, dir=none];
+  apps [shape=box, style="rounded,filled", fillcolor="#f3f4f6", color="#6b7280", label=<<b>Any Windows app</b><br/>music, video, calls>, margin="0.2,0.12"];
+  gui [shape=box, style="rounded,filled", fillcolor="#e0e7ff", color="#6b7280", label=<<b>bt-gui</b> (GPUI)<br/>WASAPI loopback → 44.1 kHz<br/>per-board delay → IMA-ADPCM 4:1>, margin="0.2,0.12"];
+  eA [shape=box, style="rounded,filled", fillcolor="#1f2937", color="#6b7280", label=<<font color="white"><b>ESP32 #A</b><br/>UART0 → ADPCM → SBC<br/>A2DP source</font>>, margin="0.2,0.12"];
+  hA [shape=box, style="rounded,filled", fillcolor="#dcfce7", color="#6b7280", label=<<b>Headset A</b>>, margin="0.2,0.12"];
+  eB [shape=box, style="rounded,filled", fillcolor="#1f2937", color="#6b7280", label=<<font color="white"><b>ESP32 #B</b><br/>UART0 → ADPCM → SBC<br/>A2DP source</font>>, margin="0.2,0.12"];
+  hB [shape=box, style="rounded,filled", fillcolor="#dcfce7", color="#6b7280", label=<<b>Headset B</b>>, margin="0.2,0.12"];
+  eC [shape=box, style="rounded,filled", fillcolor="#1f2937", color="#6b7280", label=<<font color="white"><b>ESP32 #C</b><br/>UART0 → ADPCM → SBC<br/>A2DP source</font>>, margin="0.2,0.12"];
+  hC [shape=box, style="rounded,filled", fillcolor="#dcfce7", color="#6b7280", label=<<b>Headset C</b>>, margin="0.2,0.12"];
+  apps -> gui [color="#2563eb", label="system audio"];
+  gui -> eA [color="#2563eb", label="USB COM5 · 921 600 baud"];
+  gui -> eB [color="#2563eb", label="USB COM7"];
+  gui -> eC [color="#2563eb", label="USB COM9"];
+  eA -> hA [color="#7c3aed", style=dashed, dir=forward, label="Bluetooth A2DP"];
+  eB -> hB [color="#7c3aed", style=dashed, dir=forward, label="Bluetooth A2DP"];
+  eC -> hC [color="#7c3aed", style=dashed, dir=forward, label="Bluetooth A2DP"];
+}

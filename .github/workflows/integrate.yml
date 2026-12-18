@@ -1,0 +1,164 @@
+name: ESP32 CI
+
+permissions:
+  contents: write
+  pull-requests: write
+
+on:
+  push:
+    branches:
+      - develop
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # ─── Static checks: run on every PR and every push to develop ──────────────────────────────
+  commits:
+    name: 📝 Commit Lint
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout Repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 🪝 Verify Conventional Commits
+        uses: cocogitto/cocogitto-action@v3
+        with:
+          check: true
+
+  secrets:
+    name: 🔐 Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout Repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 🔐 Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build:
+    name: 🦀 ${{ matrix.action.name }}
+    runs-on: ubuntu-latest
+    if: >
+      !(
+        contains(github.event.head_commit.message, 'ci(release):') ||
+        contains(github.event.head_commit.message, '[skip ci]')
+      )
+    strategy:
+      fail-fast: false
+      matrix:
+        action:
+          - name: Build
+            command: build
+            args: --release --locked
+          - name: Format
+            command: fmt
+            args: --all -- --check --color always
+          - name: Clippy
+            command: clippy
+            args: --all-targets -- -D warnings
+    defaults:
+      run:
+        working-directory: firmware
+    steps:
+      - name: 📥 Checkout Repo
+        uses: actions/checkout@v7
+
+      - name: 🛠️ Setup Rust (esp toolchain)
+        uses: esp-rs/xtensa-toolchain@v1.7
+        env:
+          # Authenticated GitHub API calls: anonymous ones hit the rate limit on shared runners.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          default: true
+          buildtargets: esp32
+          ldproxy: true
+
+      - name: ⚡ Cache Cargo Dependencies & Target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: firmware
+
+      - name: ⚙️ cargo ${{ matrix.action.command }}
+        run: cargo ${{ matrix.action.command }} ${{ matrix.action.args }}
+
+  # ─── Release preparation: only for pushes to develop (never PRs) ───────────────────────────
+  release:
+    name: 🏷️ Prepare Release PR
+    needs: [secrets, build]
+    if: >
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/develop' &&
+      !(
+        contains(github.event.head_commit.message, 'ci(release):') ||
+        contains(github.event.head_commit.message, '[skip ci]') ||
+        startsWith(github.event.head_commit.message, 'Merge pull request') ||
+        startsWith(github.event.head_commit.message, 'Merge branch')
+      )
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-preparation
+      cancel-in-progress: false
+    steps:
+      - name: 📥 Checkout Repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # cocogitto needs the full history and every tag
+
+      - name: 🪝 Install cocogitto
+        uses: cocogitto/cocogitto-action@v3
+
+      - name: 🏷️ Bump Version
+        id: bump
+        run: |
+          NEXT=$(cog bump --auto --dry-run 2>/dev/null | tail -n1 || true)
+          if [ -z "$NEXT" ]; then
+            echo "No releasable commits (feat/fix/perf/...); nothing to prepare."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          NEXT="${NEXT#v}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Runs scripts/release.sh version, writes CHANGELOG.md, commits and tags locally...
+          cog bump --auto
+          cog changelog --at "v$NEXT" > RELEASE_NOTES.md
+
+          # ...then we drop the local tag/commit and let the PR action commit the same changes.
+          git tag -d "v$NEXT"
+          git reset --soft HEAD~1
+
+          echo "version=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: 🔀 Create or Update Pull Request
+        if: steps.bump.outputs.skip != 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          commit-message: 'ci(release): update version'
+          title: 'ci(release): update version'
+          body-path: RELEASE_NOTES.md
+          branch: 'release/update-version'
+          base: 'develop'
+          delete-branch: true
+          add-paths: |
+            CHANGELOG.md
+            Cargo.toml
+            Cargo.lock
+            firmware/Cargo.toml
+            firmware/Cargo.lock

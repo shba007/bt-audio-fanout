@@ -1,0 +1,82 @@
+name: ESP32 CD
+run-name: ${{ github.ref_name }}
+
+permissions:
+  contents: write
+  attestations: write
+  id-token: write
+
+on:
+  release:
+    types:
+      - published
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.release.tag_name }}
+  CHIP: esp32
+
+jobs:
+  build-firmware:
+    name: 📦 Build & Attach Firmware
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout Repo
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: 🛠️ Setup Rust (esp toolchain)
+        uses: esp-rs/xtensa-toolchain@v1.7
+        env:
+          # Authenticated GitHub API calls: anonymous ones hit the rate limit on shared runners.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          default: true
+          buildtargets: esp32
+          ldproxy: true
+
+      - name: ⚡ Cache Cargo Dependencies & Target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: firmware
+
+      - name: 🧰 Install espflash
+        uses: taiki-e/install-action@v2
+        env:
+          # Authenticated GitHub API calls: anonymous ones hit the rate limit on shared runners.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tool: espflash
+
+      - name: ⚙️ Build Firmware
+        working-directory: firmware
+        # Release assets are public: CI has no .env, so build.rs falls back to the placeholders in
+        # .env.example. Nothing secret is needed: Wi-Fi is entered on the board at first boot.
+        run: cargo build --release --locked
+
+      - name: 📦 Package (ELF + flashable image + SHA-256)
+        run: |
+          NAME=$(sed -n 's/^name = "\(.*\)"/\1/p' firmware/Cargo.toml | head -n1)
+          mkdir -p dist
+          ELF="firmware/target/xtensa-esp32-espidf/release/$NAME"
+          cp "$ELF" "dist/$NAME-$TAG.elf"
+          # Merged image (bootloader + partition table + app): flash at 0x0.
+          espflash save-image --chip "$CHIP" --merge --partition-table firmware/partitions.csv "$ELF" "dist/$NAME-$TAG.bin"
+          # App-only image for serial OTA (`scripts/dev.sh ota`, see README).
+          espflash save-image --chip "$CHIP" --partition-table firmware/partitions.csv "$ELF" "dist/$NAME-$TAG.ota.bin"
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+
+      - name: 🛡️ Attest Build Provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: dist/*
+
+      - name: 🚀 Upload Release Assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY"

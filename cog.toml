@@ -1,0 +1,29 @@
+# Cocogitto: commit lint (`cog verify`), version bump (`cog bump`) and changelog (`cog changelog`).
+# Docs: https://docs.cocogitto.io
+from_latest_tag = false
+ignore_merge_commits = true
+tag_prefix = "v"
+branch_whitelist = ["main", "develop", "release/**"]
+
+# Keep Cargo.toml / Cargo.lock in step with the tag cog is about to create.
+pre_bump_hooks = ["bash scripts/release.sh version {{version}}"]
+
+[commit_types]
+feat = { changelog_title = "🚀 Features", bump_minor = true, order = 1 }
+fix = { changelog_title = "🐛 Bug Fixes", bump_patch = true, order = 2 }
+perf = { changelog_title = "⚡ Performance", bump_patch = true, order = 3 }
+refactor = { changelog_title = "🚜 Refactoring", bump_patch = true, order = 4 }
+docs = { changelog_title = "📚 Documentation", bump_patch = true, order = 5 }
+style = { changelog_title = "🎨 Style", bump_patch = true, order = 6 }
+test = { changelog_title = "🧪 Testing", bump_patch = true, order = 7 }
+build = { changelog_title = "📦 Build", bump_patch = true, order = 8 }
+ci = { changelog_title = "🤖 Continuous Integration", omit_from_changelog = true }
+chore = { changelog_title = "⚙️ Miscellaneous", omit_from_changelog = true }
+revert = { changelog_title = "⏪ Reverts", bump_patch = true, order = 11 }
+
+[changelog]
+path = "CHANGELOG.md"
+template = "remote"
+remote = "github.com"
+owner = "shba007"
+repository = "bt-audio-fanout"

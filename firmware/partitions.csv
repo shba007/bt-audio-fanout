@@ -1,0 +1,10 @@
+# OTA layout. NOT referenced from sdkconfig.defaults on purpose (esp-idf-sys does not need it to build);
+# it is passed to espflash instead: `--partition-table partitions.csv` (scripts/dev.sh, CI and the runner do).
+# Name,   Type, SubType, Offset,   Size,     Flags
+# Two app slots (OTA) on a 4 MB flash. Each slot is 1728 KB; raise them or switch the chip
+# flash size in sdkconfig.defaults if your image grows.
+nvs,      data, nvs,     0x9000,   0x6000,
+otadata,  data, ota,     0xf000,   0x2000,
+phy_init, data, phy,     0x11000,  0x1000,
+ota_0,    app,  ota_0,   0x20000,  0x1B0000,
+ota_1,    app,  ota_1,   0x1D0000, 0x1B0000,

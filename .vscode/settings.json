@@ -1,0 +1,12 @@
+{
+  "rust-analyzer.linkedProjects": ["firmware/Cargo.toml", "Cargo.toml"],
+  "rust-analyzer.cargo.target": null,
+  "rust-analyzer.check.command": "clippy",
+  "rust-analyzer.check.allTargets": false,
+  "rust-analyzer.cargo.allTargets": false,
+  "editor.formatOnSave": true,
+  "[rust]": {
+    "editor.defaultFormatter": "rust-lang.rust-analyzer"
+  },
+  "files.eol": "\n"
+}

@@ -1,0 +1,14 @@
+[package]
+name = "bt-gui"
+version = "0.1.0"
+authors = ["Shirsendu Bairagi <shirsendu2001@gmail.com>"]
+edition = "2021"
+publish = false
+description = "GPUI desktop app: capture system audio and fan it out to several ESP32 A2DP bridges"
+
+[dependencies]
+gpui = "0.3"
+gpui_platform = "0.3"
+cpal = "0.15"
+serialport = "4"
+rfd = "0.18"

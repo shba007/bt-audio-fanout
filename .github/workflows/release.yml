@@ -1,0 +1,47 @@
+name: ESP32 Release
+
+permissions:
+  contents: write
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: release-publication
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: 📝 Create GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout Repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 🔎 Read Version
+        id: version
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' firmware/Cargo.toml | head -n1)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            echo "Tag v$VERSION already exists; nothing to release."
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 📝 Create Release Note
+        if: steps.version.outputs.pending == 'true'
+        env:
+          # A PAT is required: a release created with GITHUB_TOKEN does not trigger the CD workflow.
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          : "${GH_TOKEN:?Add a GH_PAT repository secret (Contents: write)}"
+          bash scripts/release.sh notes "$VERSION" > RELEASE_NOTES.md
+          test -s RELEASE_NOTES.md || { echo "CHANGELOG.md has no section for $VERSION" >&2; exit 1; }
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file RELEASE_NOTES.md
