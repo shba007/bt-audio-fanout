@@ -10,7 +10,7 @@ esp_err_t uart0_audio_init(int baud_rate) {
         .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
         .source_clk = UART_SCLK_DEFAULT,
     };
-    esp_err_t err = uart_driver_install(UART_NUM_0, 8192, 0, 0, NULL, 0);
+    esp_err_t err = uart_driver_install(UART_NUM_0, 16384, 0, 0, NULL, ESP_INTR_FLAG_IRAM);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
         return err;
     }

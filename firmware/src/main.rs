@@ -94,6 +94,10 @@ static TOTAL_RX_BYTES: AtomicUsize = AtomicUsize::new(0);
 static TOTAL_RX_PKTS: AtomicUsize = AtomicUsize::new(0);
 static DROPPED_PKTS: AtomicUsize = AtomicUsize::new(0);
 static UNDERRUNS: AtomicUsize = AtomicUsize::new(0);
+/// Bytes seen outside a packet while streaming (non-zero = sync was lost on the wire).
+static STRAY_BYTES: AtomicUsize = AtomicUsize::new(0);
+/// Longest pause between two received packets, in ms (stream jitter on the wire).
+static MAX_GAP_MS: AtomicUsize = AtomicUsize::new(0);
 
 // Decoder cursor state owned exclusively by bt_a2d_data_cb (single consumer).
 struct DecoderState {
@@ -1294,6 +1298,14 @@ fn handle_command(line: &str) {
             );
             println!("  Dropped:   {}", DROPPED_PKTS.load(Ordering::Relaxed));
             println!("  Underruns: {}", UNDERRUNS.load(Ordering::Relaxed));
+            println!(
+                "  Stray:     {} bytes outside packets",
+                STRAY_BYTES.load(Ordering::Relaxed)
+            );
+            println!(
+                "  Max gap:   {} ms between packets",
+                MAX_GAP_MS.load(Ordering::Relaxed)
+            );
         }
         "status" => {
             let conn = A2DP_CONNECTED.load(Ordering::SeqCst);
@@ -1475,6 +1487,9 @@ fn main() {
             for &b in &chunk[..n as usize] {
                 match state {
                     RxState::Text => {
+                        if STREAMING_ACTIVE.load(Ordering::Relaxed) && b != b'\r' && b != b'\n' {
+                            STRAY_BYTES.fetch_add(1, Ordering::Relaxed);
+                        }
                         if b == 0xAA {
                             state = RxState::GotMagicAA;
                         } else if b == b'\r' || b == b'\n' {
@@ -1494,7 +1509,8 @@ fn main() {
                     RxState::GotMagicAA => {
                         if b == 0x55 {
                             state = RxState::Header(0);
-                        } else {
+                        } else if b != 0xAA {
+                            // (a second 0xAA may itself be the start of the real header)
                             state = RxState::Text;
                         }
                     }
@@ -1532,6 +1548,7 @@ fn main() {
                     } => {
                         payload[pos] = b;
                         if pos + 1 == frames {
+                            MAX_GAP_MS.fetch_max(idle_ms as usize, Ordering::Relaxed);
                             idle_ms = 0;
                             if !STREAMING_ACTIVE.swap(true, Ordering::SeqCst) {
                                 pkt_ring_clear();
@@ -1540,6 +1557,8 @@ fn main() {
                                 TOTAL_RX_PKTS.store(0, Ordering::Relaxed);
                                 DROPPED_PKTS.store(0, Ordering::Relaxed);
                                 UNDERRUNS.store(0, Ordering::Relaxed);
+                                STRAY_BYTES.store(0, Ordering::Relaxed);
+                                MAX_GAP_MS.store(0, Ordering::Relaxed);
                             }
                             TOTAL_RX_BYTES.fetch_add(14 + frames, Ordering::Relaxed);
                             TOTAL_RX_PKTS.fetch_add(1, Ordering::Relaxed);

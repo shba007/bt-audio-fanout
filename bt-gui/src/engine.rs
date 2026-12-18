@@ -559,7 +559,24 @@ fn spawn_reader(
         let mut buf = [0u8; 512];
         let mut line = Vec::<u8>::new();
         while alive.load(Ordering::SeqCst) {
-            match port.read(&mut buf) {
+            // Never sit in a blocking read: on Windows the reader and the audio writer share one
+            // synchronous handle, so a pending read would stall every packet write for its whole
+            // timeout. Read only what is already waiting.
+            let waiting = match port.bytes_to_read() {
+                Ok(n) => n as usize,
+                Err(e) => {
+                    if let Ok(mut s) = state.lock() {
+                        s.error = Some(format!("serial read failed: {e}"));
+                    }
+                    break;
+                }
+            };
+            if waiting == 0 {
+                thread::sleep(Duration::from_millis(3));
+                continue;
+            }
+            let take = waiting.min(buf.len());
+            match port.read(&mut buf[..take]) {
                 Ok(n) if n > 0 => {
                     for &b in &buf[..n] {
                         if b == b'\n' {
