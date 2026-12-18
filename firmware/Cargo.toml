@@ -19,4 +19,7 @@ esp-idf-sys = { version = "0.39.0", features = ["binstart"] }
 
 [build-dependencies]
 embuild = "0.33"
-cc = "1"
+
+# The C shims (Bluedroid default config, UART0 audio reader) are built with ESP-IDF itself.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = "components"

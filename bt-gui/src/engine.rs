@@ -66,6 +66,8 @@ pub struct OtaState {
     pub active: bool,
     pub total: usize,
     pub acked: usize,
+    /// Number of `OTA NAK` lines seen (the board lost part of a block and wants it again).
+    pub naks: usize,
     pub ready: bool,
     pub done: bool,
     pub failed: Option<String>,
@@ -124,6 +126,9 @@ impl OtaCtx {
                     if let Some(f) = &s.ota.failed {
                         return Err(f.clone());
                     }
+                    if let Some(e) = &s.error {
+                        return Err(e.clone());
+                    }
                     if cond(&s.ota) {
                         return Ok(());
                     }
@@ -137,14 +142,31 @@ impl OtaCtx {
         }
         let mut sent = 0usize;
         for block in image.chunks(4096) {
-            if let Ok(mut w) = self.writer.lock() {
-                if let Err(e) = w.write_all(block).and_then(|_| w.flush()) {
-                    return fail(&self.state, &self.busy, format!("write failed: {e}"));
-                }
-            }
             sent += block.len();
-            if let Err(e) = wait(&|o| o.acked >= sent, 15) {
-                return fail(&self.state, &self.busy, e);
+            // A block is resent when the board reports that part of it got lost on the wire.
+            let mut attempts = 0;
+            loop {
+                let naks_before = self.state.lock().map(|s| s.ota.naks).unwrap_or(0);
+                if let Ok(mut w) = self.writer.lock() {
+                    if let Err(e) = w.write_all(block).and_then(|_| w.flush()) {
+                        return fail(&self.state, &self.busy, format!("write failed: {e}"));
+                    }
+                }
+                if let Err(e) = wait(&|o| o.acked >= sent || o.naks > naks_before, 15) {
+                    return fail(&self.state, &self.busy, e);
+                }
+                let acked = self
+                    .state
+                    .lock()
+                    .map(|s| s.ota.acked >= sent)
+                    .unwrap_or(false);
+                if acked {
+                    break;
+                }
+                attempts += 1;
+                if attempts > 20 {
+                    return fail(&self.state, &self.busy, "too many resent blocks".into());
+                }
             }
         }
         if let Err(e) = wait(&|o| o.done, 15) {
@@ -494,7 +516,7 @@ fn spawn_audio_worker(
             }
             let want = (delay_ms.load(Ordering::Relaxed) as usize * TARGET_RATE as usize) / 1000;
             if want > primed {
-                line.extend(std::iter::repeat((0, 0)).take(want - primed));
+                line.extend(std::iter::repeat_n((0, 0), want - primed));
             } else if want < primed {
                 let drop = (primed - want).min(line.len());
                 line.drain(0..drop);
@@ -584,6 +606,9 @@ fn apply_line(state: &Arc<Mutex<SinkState>>, text: String) {
         .and_then(|v| v.trim().parse::<usize>().ok())
     {
         s.ota.acked = n;
+    }
+    if text.contains("OTA NAK ") {
+        s.ota.naks += 1;
     }
     if text.contains("OTA OK") {
         s.ota.done = true;

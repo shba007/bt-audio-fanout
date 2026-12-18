@@ -968,6 +968,7 @@ fn serial_ota(size: usize) {
         info!("OTA READY");
         let mut buf = [0u8; 4096];
         let mut done = 0usize;
+        let mut naks = 0u32;
         while done < size {
             let want = (size - done).min(buf.len());
             let mut got = 0usize;
@@ -979,7 +980,19 @@ fn serial_ota(size: usize) {
                     idle_ms = 0;
                 } else {
                     idle_ms += 100;
-                    if idle_ms >= 10_000 {
+                    // The line went quiet in the middle of a block: bytes were lost. Drop the
+                    // partial block and ask the host to send it again.
+                    if got > 0 && idle_ms >= 1_000 {
+                        naks += 1;
+                        if naks > 50 {
+                            warn!("OTA: too many lost blocks, giving up at {done} bytes");
+                            let _ = sys::esp_ota_abort(handle);
+                            return;
+                        }
+                        info!("OTA NAK {done} (got {got} of {want})");
+                        got = 0;
+                        idle_ms = 0;
+                    } else if idle_ms >= 10_000 {
                         warn!("OTA: timed out after {done} bytes");
                         let _ = sys::esp_ota_abort(handle);
                         return;
@@ -1014,8 +1027,7 @@ fn split_args(line: &str) -> Vec<String> {
     let mut args = Vec::new();
     let mut cur = String::new();
     let mut quote: Option<char> = None;
-    let mut chars = line.trim().chars().peekable();
-    while let Some(c) = chars.next() {
+    for c in line.trim().chars() {
         match quote {
             Some(q) if c == q => {
                 quote = None;
